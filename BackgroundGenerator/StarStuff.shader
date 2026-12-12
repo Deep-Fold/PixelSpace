@@ -10,34 +10,42 @@ uniform bool reduce_background = false;
 uniform sampler2D colorscheme;
 uniform vec2 uv_correct = vec2(1.0);
 
-float rand(vec2 coord, float tilesize) {
+float rand(vec2 coord, float tilesize, bool shift_phase) {
 	if (should_tile) {
 		coord = mod(coord / uv_correct, tilesize );
 	}
 
-	return fract(sin(dot(coord.xy ,vec2(12.9898,78.233))) * (15.5453 + seed));
+	float angle = dot(coord, vec2(12.9898, 78.233));
+	float multiplier = 15.5453 + seed;
+	if (shift_phase) {
+		float phase_seed = 64.0 * seed;
+		float offset = sin(angle + floor(phase_seed)) * 15.5453;
+		float turns = fract(fract(phase_seed) + offset);
+		angle += 6.2831853 * turns;
+	}
+	return fract(sin(angle) * multiplier);
 }
 
-float noise(vec2 coord, float tilesize){
+float noise(vec2 coord, float tilesize, bool shift_phase){
 	vec2 i = floor(coord);
 	vec2 f = fract(coord);
 		
-	float a = rand(i, tilesize);
-	float b = rand(i + vec2(1.0, 0.0), tilesize);
-	float c = rand(i + vec2(0.0, 1.0), tilesize);
-	float d = rand(i + vec2(1.0, 1.0), tilesize);
+	float a = rand(i, tilesize, shift_phase);
+	float b = rand(i + vec2(1.0, 0.0), tilesize, shift_phase);
+	float c = rand(i + vec2(0.0, 1.0), tilesize, shift_phase);
+	float d = rand(i + vec2(1.0, 1.0), tilesize, shift_phase);
 
 	vec2 cubic = f * f * (3.0 - 2.0 * f);
 
 	return mix(a, b, cubic.x) + (c - a) * cubic.y * (1.0 - cubic.x) + (d - b) * cubic.x * cubic.y;
 }
 
-float fbm(vec2 coord, float tilesize){
+float fbm(vec2 coord, float tilesize, bool shift_phase){
 	float value = 0.0;
 	float scale = 0.5;
 
 	for(int i = 0; i < OCTAVES ; i++){
-		value += noise(coord, tilesize ) * scale;
+		value += noise(coord, tilesize, shift_phase) * scale;
 		coord *= 2.0;
 		scale *= 0.5;
 	}
@@ -56,7 +64,7 @@ float circleNoise(vec2 uv, float tilesize) {
     float uv_y = floor(uv.y);
     uv.x += uv_y*.31;
     vec2 f = fract(uv);
-	float h = rand(vec2(floor(uv.x),floor(uv_y)), tilesize);
+	float h = rand(vec2(floor(uv.x),floor(uv_y)), tilesize, false);
     float m = (length(f-0.25-(h*0.5)));
     float r = h*0.25;
     return smoothstep(0.0, r, m*0.75);
@@ -78,7 +86,7 @@ float cloud_alpha(vec2 uv, float tilesize) {
 	for (int i = 0; i < iters; i++) {
 		c_noise += circleNoise(uv * 0.5 + (float(i+1)) + vec2(-0.3, 0.0), ceil(tilesize * 0.5));
 	}
-	float fbm = fbm(uv+c_noise, tilesize);
+	float fbm = fbm(uv+c_noise, tilesize, false);
 	
 	return fbm;
 }
@@ -90,9 +98,9 @@ void fragment() {
 	
 	// noise for the dust
 	// the + vec2(x,y) is to create an offset in noise values
-	float n_alpha = fbm(uv * ceil(size * 0.5) +vec2(2,2), ceil(size * 0.5));
+	float n_alpha = fbm(uv * ceil(size * 0.5) +vec2(2,2), ceil(size * 0.5), false);
 	float n_dust = cloud_alpha(uv * size, size);
-	float n_dust2 = fbm(uv * ceil(size * 0.2)  -vec2(2,2),ceil(size * 0.2));
+	float n_dust2 = fbm(uv * ceil(size * 0.2)  -vec2(2,2),ceil(size * 0.2), true);
 	float n_dust_lerp = n_dust2 * n_dust;
 
 	// apply dithering
